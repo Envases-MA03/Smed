@@ -274,6 +274,10 @@
 
           <!-- Botones de Acción / Exportación -->
           <div class="pt-4 border-t border-slate-700/60 flex space-x-2 mt-4">
+            <button id="btn-imprimir-curso" onclick="imprimirConversionEnCurso()" class="hidden flex-1 bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold py-2 px-3 rounded-lg items-center justify-center space-x-1.5 transition shadow" title="Imprimir el estado actual de la conversión en curso">
+              <i class="fa-solid fa-print"></i>
+              <span>Imprimir en curso</span>
+            </button>
             <button onclick="guardarRegistroSMED()" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold py-2 px-3 rounded-lg flex items-center justify-center space-x-1.5 transition shadow">
               <i class="fa-solid fa-floppy-disk"></i>
               <span>Finalizar</span>
@@ -321,6 +325,7 @@
                 <th class="p-3 text-center w-24 sm:w-36">Conversión</th>
                 <th class="p-3 text-center w-28 sm:w-44">Liberado por calidad</th>
                 <th class="p-3 text-center w-20 sm:w-36">Estatus</th>
+                <th id="th-tiempo-total" class="hidden p-3 text-center w-24 sm:w-36">Tiempo total</th>
               </tr>
             </thead>
             <tbody id="checklist-table-body" class="divide-y divide-slate-800 text-sm text-slate-200">
@@ -1580,6 +1585,8 @@
       btnDesc.disabled = !activa;
       btnDesc.classList.toggle('opacity-30', !activa);
       btnDesc.classList.toggle('cursor-not-allowed', !activa);
+      const btnImp = el('btn-imprimir-curso');
+      if (btnImp) { btnImp.classList.toggle('hidden', !activa); btnImp.classList.toggle('flex', activa); }
       btn.disabled = activa;
       btn.classList.toggle('opacity-50', activa);
       btn.classList.toggle('cursor-not-allowed', activa);
@@ -1612,6 +1619,9 @@
 
       const areasMostrar = areasLista.filter(a => filterArea === 'TODAS' || a === filterArea);
       let hayEquipos = false;
+      // El tiempo total de cada equipo se muestra solo cuando ya está listo (100%); sin equipos listos la columna permanece oculta
+      const hayListos = currentChecklistState.some(e => porcentajeEquipo(e) === 100);
+      document.getElementById('th-tiempo-total').classList.toggle('hidden', !hayListos);
 
       areasMostrar.forEach(area => {
         const equipos = currentChecklistState.filter(e => e.area === area);
@@ -1626,7 +1636,7 @@
         trArea.className = 'bg-slate-900/80';
         trArea.innerHTML = `
           <td colspan="3" class="px-3 py-2 text-xs font-bold uppercase tracking-wider text-brand-lightBlue">${area}</td>
-          <td class="px-3 py-2 text-center text-[11px] font-semibold text-slate-300">${listos}/${equipos.length} equipos · ${pctArea}%</td>
+          <td ${hayListos ? 'colspan="2"' : ''} class="px-3 py-2 text-center text-[11px] font-semibold text-slate-300">${listos}/${equipos.length} equipos · ${pctArea}%</td>
         `;
         tbody.appendChild(trArea);
 
@@ -1653,16 +1663,23 @@
                 class="w-4 h-4 text-brand-blue bg-slate-900 border-slate-700 rounded focus:ring-brand-blue cursor-pointer">`}
             </td>
             <td class="p-3 text-center">${badgeEstatus(pct)}</td>
+            ${hayListos ? `<td class="p-3 text-center font-mono font-bold text-emerald-300 whitespace-nowrap">${pct === 100 ? tiempoTotalEquipoVivo(e) : ''}</td>` : ''}
           `;
           tbody.appendChild(tr);
         });
       });
 
       if (!hayEquipos) {
-        tbody.innerHTML = `<tr><td colspan="4" class="p-6 text-center text-slate-500 italic">No hay equipos registrados para esta área.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="5" class="p-6 text-center text-slate-500 italic">No hay equipos registrados para esta área.</td></tr>`;
       }
 
       actualizarMétricasAvance();
+    }
+
+    // Tiempo total del equipo: inicio previo + conversión + liberación de calidad (según aplique). Solo se usa con el equipo al 100%.
+    function tiempoTotalEquipoVivo(e) {
+      const t = tiemposEquipo({ ...e, na: sinLiberacionCalidad(e), po: e.ps ? offsetInicioPrevioSeg(e.ps) : 0 });
+      return t.total === '—' ? '' : t.total;
     }
 
     function toggleCheckEquipo(id, campo) {
@@ -2796,13 +2813,14 @@
     // Hoja del reporte (se usa en la vista previa y al imprimir)
     function htmlReporteResultado(tipo, r) {
       const esConv = tipo === 'conv';
-      const titulo = esConv ? 'Reporte de Conversión' : 'Reporte de Cambio de Diseño';
+      const enCurso = !!r.enCurso;
+      const titulo = esConv ? (enCurso ? 'Reporte de Conversión · EN CURSO' : 'Reporte de Conversión') : 'Reporte de Cambio de Diseño';
       const dato = ([etq, val]) => `<div><p class="text-[11px] text-slate-500">${esc(etq)}</p><p class="text-sm font-semibold">${esc(val)}</p></div>`;
 
       const datos = esConv ? [
         ['Fecha', fechaADisplay(r.fecha)], ['Tipo de cambio', r.tipoCambio], ['Formato', r.formato], ['Responsable', r.responsable],
         ['Hora de inicio', r.horaInicio], ['Hora de fin', r.horaFin], ['Equipos al 100%', `${r.equipos100}/${r.totalEquipos}`],
-        ['% global al 1er pallet liberado', pctGlobalRegistro(r) === null ? '—' : `${pctGlobalRegistro(r).toFixed(1)}%`]
+        [enCurso ? '% global de avance al corte' : '% global al 1er pallet liberado', pctGlobalRegistro(r) === null ? '—' : `${pctGlobalRegistro(r).toFixed(1)}%`]
       ] : [
         ['Fecha', fechaADisplay(r.fecha)], ['Línea', r.linea], ['Presentación', r.presentacion], ['Impresora', r.impresora],
         ['Diseño que se cambió', r.disenoActual], ['Diseño que ingresó', r.disenoNuevo], ['Responsable', r.responsable], ['Grupo', r.grupo]
@@ -2811,8 +2829,8 @@
       const caja = (etq, val, extra = '') => `<div class="border border-slate-300 rounded p-3 text-center ${extra}"><p class="text-[11px] text-slate-500">${esc(etq)}</p><p class="text-lg font-bold font-mono">${esc(val)}</p></div>`;
       const tiempos = `<div class="grid grid-cols-3 gap-3 mb-5">
           ${caja('Objetivo', r.objetivo)}
-          ${caja('Tiempo real', r.tiempo)}
-          ${caja(r.enMeta ? 'Dentro del objetivo' : 'Fuera del objetivo', r.textoDif, r.enMeta ? 'bg-emerald-50' : 'bg-rose-50')}
+          ${caja(enCurso ? 'Tiempo transcurrido' : 'Tiempo real', r.tiempo)}
+          ${caja(enCurso && r.diff > 0 ? 'Tiempo restante' : (r.enMeta ? 'Dentro del objetivo' : 'Fuera del objetivo'), r.textoDif, r.enMeta ? 'bg-emerald-50' : 'bg-rose-50')}
         </div>`;
 
       const th = 'bg-slate-100 border border-slate-300 p-2 text-left';
@@ -2873,6 +2891,7 @@
           </div>
           <p class="text-xs text-slate-500 text-right">Generado:<br>${esc(new Date().toLocaleString('es-MX'))}</p>
         </div>
+        ${enCurso ? `<div class="border-2 border-amber-500 bg-amber-50 text-amber-800 font-bold text-center text-sm rounded py-1.5 mb-4">⏳ CONVERSIÓN EN CURSO · Detalle al corte: ${esc(new Date().toLocaleString('es-MX'))}</div>` : ''}
         <h2 class="text-sm font-bold uppercase tracking-wide mb-2">${esConv ? 'Datos de Conversión' : 'Datos del cambio'}</h2>
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2 mb-5">${datos.map(dato).join('')}</div>
         <h2 class="text-sm font-bold uppercase tracking-wide mb-2">Tiempos</h2>
@@ -2882,6 +2901,35 @@
         <h2 class="text-sm font-bold uppercase tracking-wide mt-5 mb-2">Observaciones</h2>
         <div class="border border-slate-300 rounded p-3 text-sm whitespace-pre-line min-h-[4rem]">${r.observaciones ? esc(r.observaciones) : '<span class="text-slate-400 italic">Sin observaciones</span>'}</div>
       </div>`;
+    }
+
+    // Registro "al corte" de la conversión en curso, con el mismo formato que uno finalizado
+    function registroConversionEnCurso() {
+      const cfg = currentConfig;
+      const total = currentChecklistState.length;
+      const completadas = currentChecklistState.filter(e => porcentajeEquipo(e) === 100).length;
+      const pctGlobal = total > 0 ? Math.round((currentChecklistState.reduce((acc, e) => acc + porcentajeEquipo(e), 0) / total) * 10) / 10 : 0;
+      const seg = segundosConversion();
+      const diff = objetivoASegundos(cfg.objetivo) - seg;
+      return {
+        enCurso: true, id: 'en-curso', fecha: cfg.fecha, tipoCambio: cfg.tipoCambio,
+        formato: `${cfg.formatoOrigen} ➔ ${cfg.formatoDestino}`, responsable: cfg.tecnico,
+        horaInicio: cfg.horaInicio, horaFin: 'En curso', equipos100: completadas, totalEquipos: total,
+        objetivo: cfg.objetivo, segundos: seg, tiempo: formatoTiempo(seg), diff, enMeta: diff >= 0,
+        textoDif: diff > 0 ? formatoTiempo(diff) : diff < 0 ? `Excedido ${formatoTiempo(-diff)}` : 'En objetivo',
+        observaciones: (convEstado.observaciones || '').trim(),
+        detalle: { pctGlobal, equipos: currentChecklistState.map(e => ({ area: e.area, equipo: e.equipo, conversion: !!e.conversion, calidad: !!e.calidad, na: sinLiberacionCalidad(e), tc: e.tc, tq: e.tq, ps: e.ps || null, po: e.ps ? offsetInicioPrevioSeg(e.ps) : 0 })) }
+      };
+    }
+
+    function imprimirConversionEnCurso() {
+      if (!currentConfig.objetivo) {
+        alert('No hay una conversión en curso para imprimir.');
+        return;
+      }
+      document.getElementById('print-root').innerHTML = htmlReporteResultado('conv', registroConversionEnCurso());
+      document.body.classList.add('imprimiendo-resultado');
+      window.print();
     }
 
     function imprimirResultado() {
