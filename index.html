@@ -1679,7 +1679,8 @@
     // Tiempo total del equipo: inicio previo + conversión + liberación de calidad (según aplique). Solo se usa con el equipo al 100%.
     function tiempoTotalEquipoVivo(e) {
       const t = tiemposEquipo({ ...e, na: sinLiberacionCalidad(e), po: e.ps ? offsetInicioPrevioSeg(e.ps) : 0 });
-      return t.total === '—' ? '' : t.total;
+      // Equipo al 100% pero sin marca de tiempo guardada (p. ej. se marcó antes de actualizar): se avisa en vez de dejar la celda vacía
+      return t.total === '—' ? '<span class="font-sans text-[10px] font-semibold text-amber-400">sin marca · desmarca y marca de nuevo</span>' : t.total;
     }
 
     function toggleCheckEquipo(id, campo) {
