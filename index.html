@@ -1692,8 +1692,9 @@
       const marca = equipo[campo] ? segundosConversion() : null;
       equipo[clave === 'c' ? 'tc' : 'tq'] = marca;
       convEstado.checks[id] = { ...(convEstado.checks[id] || {}), [clave]: equipo[campo], [claveT]: marca };
-      Nube.escribir('setConversionCheck', { id, campo: clave, valor: equipo[campo] });
-      Nube.escribir('setConversionCheck', { id, campo: claveT, valor: marca });
+      // UNA sola escritura atómica (check + su marca de tiempo juntos). Antes eran dos llamadas separadas:
+      // si la segunda fallaba, el equipo quedaba en 100% pero sin tiempo total.
+      Nube.escribir('setConversionCheck', { id, campo: clave, valor: equipo[campo], t: marca });
       renderChecklist();
     }
 
